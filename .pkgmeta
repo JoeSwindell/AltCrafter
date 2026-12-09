@@ -1,0 +1,20 @@
+# BigWigs packager (https://github.com/BigWigsMods/packager) settings.
+# The addon lives in the AltCrafter/ folder; the package is one zip with that folder.
+package-as: AltCrafter
+
+move-folders:
+  AltCrafter/AltCrafter: AltCrafter
+
+ignore:
+  - README.md
+  - UPLOAD.md
+  - CHANGELOG.md
+  - curseforge-description.md
+  - curseforge-icon.png
+  - tools
+  - dist
+  - "*.zip"
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
