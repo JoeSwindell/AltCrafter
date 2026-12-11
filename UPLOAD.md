@@ -1,4 +1,4 @@
-# Uploading AltCrafter 0.2.0 to CurseForge
+# Uploading AltCrafter 0.2.1 to CurseForge
 
 ## 1. Create the project (first time only)
 CurseForge -> Authors -> Create Project -> World of Warcraft -> Addons.
@@ -18,8 +18,8 @@ Project -> Files -> Upload File.
 
 | Field | Value |
 |---|---|
-| File | `dist/AltCrafter-0.2.0.zip` |
-| Display name | AltCrafter 0.2.0 |
+| File | `dist/AltCrafter-0.2.1.zip` |
+| Display name | AltCrafter 0.2.1 |
 | Release type | **Alpha** |
 | Game version | WoW Forever 1.60.1 |
 | Changelog | paste `CHANGELOG.md` (type: Markdown) |
@@ -52,7 +52,7 @@ version, no BOMs, every file the TOC lists exists), then writes `dist/AltCrafter
 **On GitHub** (`.github/workflows/release.yml`, using the BigWigs packager and `.pkgmeta`):
 1. Bump `## Version` in `AltCrafter/AltCrafter.toc` (and `AC.VERSION` in `Core.lua`), add the
    release notes at the top of `CHANGELOG.md`, and commit.
-2. Tag and push the tag, for example `git tag v0.2.0` then `git push origin v0.2.0`.
+2. Tag and push the tag, for example `git tag v0.2.1` then `git push origin v0.2.1`.
 3. The workflow runs the checks, builds the zip and attaches it to a GitHub release, with only the
    newest `CHANGELOG.md` section as the release notes.
 

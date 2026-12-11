@@ -1,3 +1,8 @@
+# AltCrafter 0.2.1
+
+## Changed
+- Releases now upload to CurseForge automatically. No changes in the game.
+
 # AltCrafter 0.2.0
 
 ## New: crafting requests
