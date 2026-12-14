@@ -3,7 +3,7 @@ local ADDON, ns = ...
 
 local AC = {}
 ns.AC = AC
-AC.VERSION = "0.3.0"
+AC.VERSION = "0.3.1"
 
 ------------------------------------------------------------------------
 -- Utilities

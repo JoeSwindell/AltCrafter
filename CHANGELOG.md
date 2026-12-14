@@ -1,3 +1,10 @@
+# AltCrafter 0.3.1
+
+## Fixed
+- Hovering one of your characters or a guildmate in the **Guild** tab no longer throws a Lua
+  error ("attempt to call a nil value" in UI.lua). The tooltip now shows each profession with its
+  number of gear recipes.
+
 # AltCrafter 0.3.0
 
 ## New: guild sharing

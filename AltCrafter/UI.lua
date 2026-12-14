@@ -212,6 +212,15 @@ local function AddWornLines(tip, itemID, altKey)
     end
 end
 
+-- Learned gear recipes in one profession (used by Guild tab rows and their tooltips).
+local function GearCount(p)
+    local n = 0
+    for itemID, learned in pairs(p.recipes or {}) do
+        if learned and AC.SLOT_NAME[(AC.ItemInstant(itemID))] then n = n + 1 end
+    end
+    return n
+end
+
 local function RowOnEnter(self)
     local d = self.data
     if not d then return end
@@ -607,13 +616,6 @@ end
 ------------------------------------------------------------------------
 -- "Guild" tab: your characters you share, guildmates' crafters, and "who can make..."
 ------------------------------------------------------------------------
-local function GearCount(p)
-    local n = 0
-    for itemID, learned in pairs(p.recipes or {}) do
-        if learned and AC.SLOT_NAME[(AC.ItemInstant(itemID))] then n = n + 1 end
-    end
-    return n
-end
 
 local function ProfSummary(c)
     local parts = {}
