@@ -1,4 +1,5 @@
--- AltCrafter: crafting requests between your own characters.
+-- AltCrafter: crafting requests between your own characters, and to and from guildmates
+-- (Guild.lua carries those over the guild addon channel).
 -- An alt asks for a piece; the crafter is reminded at login, sees the list beside the profession
 -- window with the reagents they have, and gets a "Send to <alt>" button at the mailbox that fills
 -- in the mail and attaches the item (you still click Send). The request clears once the alt has it.
@@ -13,7 +14,10 @@ local PickupSlot = Container.PickupContainerItem or PickupContainerItem
 
 ------------------------------------------------------------------------
 -- Data: AltCrafterDB.requests[id] = { alt, crafter, prof, itemID, time, status, sentTime }
--- status: "open" (to craft / ready) or "sent" (in the mail)
+-- status: "open" (to craft / ready) or "sent" (in the mail); for a request to a guildmate also
+-- "pending" (not received yet) and "declined".
+-- Guild requests also have guild = true, mats (asker sends the reagents), reagents (as the
+-- crafter reported them), crafterAcct (asker's side) or acct (crafter's side), qmsg.
 ------------------------------------------------------------------------
 local function ID(altKey, itemID) return altKey .. "|" .. itemID end
 
@@ -28,9 +32,28 @@ function AC.RequestCrafter(altKey, itemID)
     end
 end
 
+StaticPopupDialogs["ALTCRAFTER_ASK_GUILD"] = {
+    text = "%s",
+    button1 = "Ask",
+    button3 = "Ask, I'll send mats",
+    button2 = CANCEL or "Cancel",
+    OnAccept = function(_, d) AC.AskGuild(d.alt, d.itemID, d.e, false) end,
+    OnAlt = function(_, d) AC.AskGuild(d.alt, d.itemID, d.e, true) end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+}
+
 function AC.AddRequest(altKey, itemID)
     local e = AC.RequestCrafter(altKey, itemID)
     if not e then return end
+    if e.guild then
+        local text = ("Ask your guildmate %s to make %s for %s?\n\nThey get the request now if they're online, otherwise when they next log in. They mail it to %s when it's made."):format(
+            AC.ColoredName(e.key), AC.ItemFull(itemID) or ("item " .. itemID), AC.ColoredName(altKey), AC.ShortName(altKey))
+        local dialog = StaticPopup_Show("ALTCRAFTER_ASK_GUILD", (text:gsub("%%", "%%%%")))
+        if dialog then dialog.data = { alt = altKey, itemID = itemID, e = e } end
+        return
+    end
     AC.db.requests[ID(altKey, itemID)] = {
         alt = altKey, crafter = e.key, prof = e.prof, itemID = itemID, time = time(), status = "open",
     }
@@ -39,9 +62,27 @@ function AC.AddRequest(altKey, itemID)
     AC.MarkDirty()
 end
 
+-- Removes a request. For a guild request the other side is told: the crafter declines it, the
+-- asker cancels it.
 function AC.CancelRequest(altKey, itemID)
+    local r = AC.db.requests[ID(altKey, itemID)]
+    if r and r.guild and r.status ~= "declined" then
+        if AC.db.chars[r.crafter] then
+            AC.GuildUpdate(r, "declined")
+        elseif r.status ~= "sent" then
+            AC.GuildUpdate(r, "cancelled")
+        else
+            AC.GuildUpdate(r, "done")
+        end
+    end
     AC.db.requests[ID(altKey, itemID)] = nil
     AC.MarkDirty()
+end
+
+-- Who's who in a request, from the point of view of this account.
+function AC.RequestRole(r)
+    if not r.guild then return "own" end
+    return AC.db.chars[r.crafter] and "incoming" or "outgoing"
 end
 
 -- All requests, sorted by crafter, then alt, then time.
@@ -60,7 +101,7 @@ end
 function AC.MyQueue()
     local me, out = AC.PlayerKey(), {}
     for _, r in ipairs(AC.AllRequests()) do
-        if r.crafter == me and r.status ~= "sent" then out[#out + 1] = r end
+        if r.crafter == me and r.status == "open" then out[#out + 1] = r end
     end
     return out
 end
@@ -74,6 +115,8 @@ end
 function AC.RequestState(r)
     local me = AC.PlayerKey()
     if r.status == "sent" then return "|cff80c0ffIn the mail|r", "sent" end
+    if r.status == "pending" then return "|cffaaaaaaWaiting for them|r", "pending" end
+    if r.status == "declined" then return "|cffff6060Declined|r", "declined" end
     if r.crafter == me and BagCount(r.itemID) > 0 then
         if r.alt == me then return "|cff40ff40Made: equip it|r", "ready" end
         return "|cff40ff40Made: mail it|r", "ready"
@@ -85,7 +128,7 @@ end
 function AC.RequestReagents(r)
     local c = AC.GetChar(r.crafter)
     local p = c and c.profs and c.profs[r.prof]
-    local list = p and p.reagents and p.reagents[r.itemID]
+    local list = (p and p.reagents and p.reagents[r.itemID]) or r.reagents
     if not list then return nil end
     local mine = r.crafter == AC.PlayerKey()
     local out = {}
@@ -97,8 +140,14 @@ end
 
 -- "have mats" / "missing 2 of 3" / "reagents not recorded"
 function AC.ReagentSummary(r)
+    if r.mats then
+        return AC.db.chars[r.alt] and "|cff80c0ffyou send mats|r" or ("|cff80c0ff%s sends mats|r"):format(AC.ShortName(r.alt))
+    end
     local list = AC.RequestReagents(r)
-    if not list then return "|cff808080open its window to record|r" end
+    if not list then
+        if r.guild and not AC.db.chars[r.crafter] then return "" end
+        return "|cff808080open its window to record|r"
+    end
     if r.crafter ~= AC.PlayerKey() then return ("|cffaaaaaa%d reagents|r"):format(#list) end
     local missing = 0
     for _, g in ipairs(list) do if (g[3] or 0) < g[2] then missing = missing + 1 end end
@@ -137,6 +186,7 @@ local function CheckReceived()
             end
             local has = worn or (r.crafter ~= me and BagCount(r.itemID) > 0)
             if has then
+                if r.guild then AC.GuildUpdate(r, "done") end
                 AC.db.requests[id] = nil
                 AC.Print(("Got %s from %s. Request done."):format(AC.ItemFull(r.itemID) or "your item", AC.ColoredName(r.crafter)))
                 AC.MarkDirty()
@@ -235,6 +285,8 @@ local function ShowReminder()
     for _, r in ipairs(AC.AllRequests()) do
         if r.alt == me and r.status == "sent" then
             lines[#lines + 1] = { r = r, text = ("|cff80c0ff%s mailed you %s. Check your mailbox.|r"):format(AC.ShortName(r.crafter), AC.ItemFull(r.itemID) or "an item") }
+        elseif r.guild and r.status == "declined" and AC.db.chars[r.alt] then
+            lines[#lines + 1] = { r = r, text = ("|cffff6060%s declined %s.|r"):format(AC.ShortName(r.crafter), AC.ItemFull(r.itemID) or "your request") }
         end
     end
     if #lines == 0 then return end
@@ -401,7 +453,17 @@ end
 ------------------------------------------------------------------------
 -- Events
 ------------------------------------------------------------------------
+-- A guild piece you mailed is forgotten after two weeks if the asker never confirmed it.
+local function ExpireSent()
+    for id, r in pairs(AC.db.requests) do
+        if r.guild and r.status == "sent" and AC.db.chars[r.crafter] and time() - (r.sentTime or 0) > 14 * 86400 then
+            AC.db.requests[id] = nil
+        end
+    end
+end
+
 AC.On("PLAYER_LOGIN", function()
+    ExpireSent()
     C_Timer.After(5, function()
         CheckReceived()
         ShowReminder()
@@ -439,6 +501,7 @@ AC.On("MAIL_SEND_SUCCESS", function()
     preparing = nil
     if r and AC.db.requests[ID(r.alt, r.itemID)] then
         r.status, r.sentTime = "sent", time()
+        if r.guild then AC.GuildUpdate(r, "sent") end
         AC.Print(("Sent %s to %s."):format(AC.ItemFull(r.itemID) or "the item", AC.ColoredName(r.alt)))
         AC.MarkDirty()
         C_Timer.After(0.5, AC.UpdateMailPanel)

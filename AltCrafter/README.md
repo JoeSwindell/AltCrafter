@@ -16,4 +16,9 @@ See which gear your characters can craft for your other characters.
    reminder lists the requests, the profession window shows them, and the mailbox has a
    **Send to <alt>** button that fills in the mail for you.
 
-Commands: `/altc`, `/altc sets`, `/altc scan`, `/altc list`, `/altc forget <name>`.
+5. **Guild**: guildmates who run AltCrafter share what they can craft. Tick **Guild crafters**
+   to include their pieces, open the **Guild** tab to browse or search them, and click **Ask**
+   to request a piece from a guildmate. Hide a character from the guild in the Guild tab.
+
+Commands: `/altc`, `/altc sets`, `/altc guild`, `/altc sync`, `/altc scan`, `/altc list`,
+`/altc forget <name>`.

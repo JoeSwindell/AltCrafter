@@ -1,3 +1,21 @@
+# AltCrafter 0.3.0
+
+## New: guild sharing
+- **Guildmates who run AltCrafter share what their characters can craft.** When you log in, your
+  guild gets the gear recipes of your characters in that guild, and you get theirs. Only what
+  changed is sent again.
+- **Guild crafters** checkbox: guildmates' pieces show in Gear and Sets by level, marked with a
+  blue *. Item tooltips name them too.
+- New **Guild** tab: your characters in the guild, each with a Shared / Hidden button, and your
+  guildmates' crafters by profession. The search box finds a crafter, a profession or an item.
+- **Ask a guildmate** to craft a piece. The request reaches them right away if they're online,
+  otherwise the next time they log in. You can say you'll send the reagents. They get the same
+  reminder, profession-window list and Send to mail button as for your own alts, and you're told
+  when they accept (with the reagent list), decline or mail it. Either side can cancel.
+- Everything goes over the guild addon channel and names characters by their unique ID, so
+  guildmates with the same first name are never mixed up.
+- New commands: `/altc guild` opens the Guild tab, `/altc sync` sends your crafters to the guild now.
+
 # AltCrafter 0.2.2
 
 ## Fixed

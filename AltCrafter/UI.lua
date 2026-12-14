@@ -1,4 +1,5 @@
--- AltCrafter: the window. Left: your characters. Right: "Gear for <alt>" and "Sets by level".
+-- AltCrafter: the window. Left: your characters. Right: "Gear for <alt>", "Sets by level",
+-- "Requests" and "Guild".
 local _, ns = ...
 local AC = ns.AC
 
@@ -9,6 +10,8 @@ local MAX_ROWS = 800
 local frame
 local charRows, rows = {}, {}
 local expanded = {} -- group key -> true (not saved)
+local guildSearch = ""
+local GUILD_TAG = " |cff66ccff(guild)|r"
 
 ------------------------------------------------------------------------
 -- Helpers
@@ -37,6 +40,7 @@ local function CrafterText(crafters, max)
             break
         end
         local s = AC.ColoredName(e.key)
+        if e.guild then s = s .. "|cff66ccff*|r" end
         if not e.learned then s = s .. "|cff808080 (not learned)|r" end
         parts[#parts + 1] = s
     end
@@ -50,7 +54,8 @@ local function AddCraftersToTooltip(tip, crafters)
         local p = c and c.profs and c.profs[e.prof]
         if p and p.rank then prof = ("%s %d"):format(prof, p.rank) end
         local r, g, b = AC.ClassColor(c and c.class)
-        tip:AddDoubleLine(AC.ShortName(e.key) .. (e.learned and "" or " (not learned yet)"), prof, r, g, b, 0.8, 0.8, 0.8)
+        local note = (e.guild and " (guild)" or "") .. (e.learned and "" or " (not learned yet)")
+        tip:AddDoubleLine(AC.ShortName(e.key) .. note, prof, r, g, b, 0.8, 0.8, 0.8)
     end
 end
 
@@ -105,6 +110,9 @@ local function CharRowOnEnter(self)
         GameTooltip:AddDoubleLine(("%s %s/%s"):format(name, p.rank or "?", p.max or "?"), detail, 1, 0.82, 0, 0.8, 0.8, 0.8)
     end
     if not c.gearTime then GameTooltip:AddLine("Gear not recorded yet", 1, 0.5, 0.5) end
+    if AC.InMyGuild and AC.InMyGuild(self.key) then
+        GameTooltip:AddLine(c.shareGuild == false and "Hidden from your guild" or "Crafting shared with your guild", 0.4, 0.8, 1)
+    end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Click: crafted gear for this character", 0.5, 0.8, 1)
     if self.key ~= AC.PlayerKey() then GameTooltip:AddLine("Right-click: forget this character", 0.5, 0.8, 1) end
@@ -232,6 +240,20 @@ local function RowOnEnter(self)
             AC.AddReagentLines(GameTooltip, req)
         end
         GameTooltip:Show()
+    elseif d.kind == "guildmate" or d.kind == "guildchar" then
+        local c = AC.GetChar(d.key)
+        if not c then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(AC.ShortName(d.key), AC.ClassColor(c.class))
+        GameTooltip:AddLine(("Level %s"):format(c.level or "?"), 1, 1, 1)
+        for name, p in pairs(c.profs or {}) do
+            GameTooltip:AddDoubleLine(("%s %s"):format(name, p.rank or "?"), ("%d gear recipes"):format(GearCount(p)), 1, 0.82, 0, 0.8, 0.8, 0.8)
+        end
+        if d.kind == "guildmate" then
+            GameTooltip:AddLine("Updated " .. AC.TimeAgo(c.time), 0.6, 0.6, 0.6)
+            GameTooltip:AddLine("Ask them from the Gear tab: their pieces show with a blue * there.", 0.5, 0.8, 1, true)
+        end
+        GameTooltip:Show()
     elseif d.kind == "group" then
         local g = d.group
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -245,7 +267,7 @@ local function RowOnEnter(self)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Made by:", 0.4, 0.8, 1)
         local names = {}
-        for key in pairs(g.crafters) do names[#names + 1] = AC.ColoredName(key) end
+        for key in pairs(g.crafters) do names[#names + 1] = AC.ColoredName(key) .. (AC.db.chars[key] and "" or "|cff66ccff*|r") end
         table.sort(names)
         GameTooltip:AddLine(table.concat(names, ", "), 1, 1, 1, true)
         if #g.goodFor > 0 then
@@ -326,6 +348,7 @@ local LAYOUT = {
     header = { { 4, 600 } },
     gear   = { { 24, 250 }, { 278, 34, "CENTER" }, { 316, 46, "RIGHT" }, { 368, 52, "RIGHT" }, { 430, 140 } },
     req    = { { 24, 210 }, { 238, 90 }, { 330, 110 }, { 442, 130 } },
+    guild  = { { 8, 190 }, { 200, 90 }, { 292, 280 } },
     group  = { { 16, 260 }, { 280, 56 }, { 338, 60 }, { 400, 230 } },
     piece  = { { 40, 236 }, { 280, 56 }, { 338, 60 }, { 400, 230 } },
 }
@@ -435,8 +458,9 @@ local function BuildGearRows(out)
                 local existing = AC.GetRequest(altKey, itemID)
                 if existing then
                     d.actionText = "|cff40ff40Asked|r"
-                    d.actionTip = ("Asked %s to make this for %s. Click to cancel the request."):format(
-                        AC.ShortName(existing.crafter), AC.ShortName(altKey))
+                    d.actionTip = ("Asked %s%s to make this for %s: %s\nClick to cancel the request."):format(
+                        AC.ShortName(existing.crafter), existing.guild and " (guild)" or "", AC.ShortName(altKey),
+                        (AC.RequestState(existing)))
                     d.action = function() AC.CancelRequest(altKey, itemID) end
                 else
                     local crafter = not r.loading and AC.RequestCrafter(altKey, itemID)
@@ -444,7 +468,8 @@ local function BuildGearRows(out)
                         d.actionText = "Ask"
                         d.actionTip = crafter.key == altKey
                             and ("Remind %s to craft this for themself."):format(AC.ShortName(altKey))
-                            or ("Ask %s to craft this and mail it to %s."):format(AC.ShortName(crafter.key), AC.ShortName(altKey))
+                            or ("Ask %s%s to craft this and mail it to %s."):format(AC.ShortName(crafter.key),
+                                crafter.guild and " (your guildmate)" or "", AC.ShortName(altKey))
                         d.action = function() AC.AddRequest(altKey, itemID) end
                     end
                 end
@@ -537,7 +562,7 @@ local function BuildRequestRows(out)
             lastCrafter = r.crafter
             local c = AC.GetChar(r.crafter)
             local p = c and c.profs and c.profs[r.prof]
-            local you = r.crafter == me and " |cff40ff40(you)|r" or ""
+            local you = r.crafter == me and " |cff40ff40(you)|r" or (AC.RequestRole(r) == "outgoing" and GUILD_TAG or "")
             out[#out + 1] = { layout = "header", font = "GameFontNormal", bg = { 0.2, 0.2, 0.2, 0.6 },
                               text = { ("%s%s  |cffaaaaaa%s%s|r"):format(AC.ColoredName(r.crafter), you, r.prof or "",
                                   p and p.rank and (" " .. p.rank) or "") } }
@@ -545,13 +570,28 @@ local function BuildRequestRows(out)
         local name, link, quality = AC.ItemFull(r.itemID)
         local _, _, _, icon = AC.ItemInstant(r.itemID)
         local altKey, itemID = r.alt, r.itemID
+        local role = AC.RequestRole(r)
+        local actionText, actionTip = "Cancel", "Remove this request."
+        if role == "incoming" then
+            actionText = r.status == "sent" and "Remove" or "Decline"
+            actionTip = r.status == "sent" and "Remove this request from your list."
+                or ("Decline: %s is told you can't make it."):format(AC.ShortName(altKey))
+        elseif role == "outgoing" then
+            if r.status == "declined" or r.status == "sent" then
+                actionText, actionTip = "Remove", "Remove this request from your list."
+            else
+                actionTip = ("Cancel: %s is told you don't need it any more."):format(AC.ShortName(r.crafter))
+            end
+        end
         out[#out + 1] = {
-            kind = "item", layout = "req", icon = icon, itemID = itemID, link = link, alt = altKey, req = r,
-            crafters = { { key = r.crafter, prof = r.prof, learned = true } },
-            text = { ItemText(name, quality, itemID), "for " .. AC.ColoredName(altKey), (AC.RequestState(r)),
-                     r.status == "sent" and "" or AC.ReagentSummary(r) },
-            actionText = "Cancel",
-            actionTip = "Remove this request.",
+            kind = "item", layout = "req", icon = icon, itemID = itemID, link = link,
+            alt = AC.db.chars[altKey] and altKey or nil, req = r,
+            crafters = { { key = r.crafter, prof = r.prof, learned = true, guild = role == "outgoing" } },
+            text = { ItemText(name, quality, itemID),
+                     "for " .. AC.ColoredName(altKey) .. (role == "incoming" and "|cff66ccff*|r" or ""),
+                     (AC.RequestState(r)), r.status == "sent" and "" or AC.ReagentSummary(r) },
+            actionText = actionText,
+            actionTip = actionTip,
             action = function() AC.CancelRequest(altKey, itemID) end,
         }
     end
@@ -560,8 +600,133 @@ local function BuildRequestRows(out)
         out[#out + 1] = { layout = "header", text = { "|cff808080Pick a character on the left and click Ask next to a piece to request it from your crafter.|r" } }
     end
     local mine = #AC.MyQueue()
-    frame.footer:SetText(("%d requests, %d for %s to make. Requests clear when the alt receives or wears the item."):format(
+    frame.footer:SetText(("%d requests, %d for %s to make. |cff66ccff*|r = guildmate. Requests clear when the alt receives or wears the item."):format(
         #list, mine, AC.ColoredName(me)))
+end
+
+------------------------------------------------------------------------
+-- "Guild" tab: your characters you share, guildmates' crafters, and "who can make..."
+------------------------------------------------------------------------
+local function GearCount(p)
+    local n = 0
+    for itemID, learned in pairs(p.recipes or {}) do
+        if learned and AC.SLOT_NAME[(AC.ItemInstant(itemID))] then n = n + 1 end
+    end
+    return n
+end
+
+local function ProfSummary(c)
+    local parts = {}
+    for name, p in pairs(c.profs or {}) do
+        local n = GearCount(p)
+        if n > 0 then parts[#parts + 1] = ("%s %s |cffaaaaaa(%d)|r"):format(name, p.rank or "?", n) end
+    end
+    table.sort(parts)
+    return #parts > 0 and table.concat(parts, ", ") or "|cff808080no gear recipes recorded|r"
+end
+
+local function BuildGuildRows(out)
+    local g, guildName = AC.GuildDB()
+    if not guildName then
+        out[#out + 1] = { layout = "header", text = { "|cff808080You're not in a guild, or the guild roster hasn't loaded yet.|r" } }
+        frame.footer:SetText("Guild sharing: guildmates who run AltCrafter see what your characters can craft, and can ask them.")
+        return
+    end
+    local search = strtrim(guildSearch or ""):lower()
+
+    -- Your characters in this guild
+    out[#out + 1] = { layout = "header", font = "GameFontNormal", bg = { 0.2, 0.2, 0.2, 0.6 },
+                      text = { "Your characters in " .. guildName },
+                      actionText = "Sync", actionTip = "Send your crafters to the guild now and ask for theirs.",
+                      action = AC.GuildSync }
+    local mine = 0
+    for _, key in ipairs(AC.CharKeys()) do
+        if AC.InMyGuild(key) then
+            mine = mine + 1
+            local c = AC.db.chars[key]
+            local shared = c.shareGuild ~= false
+            out[#out + 1] = {
+                layout = "guild", kind = "guildchar", key = key,
+                text = { AC.ColoredName(key), "Lv " .. (c.level or "?"), shared and ProfSummary(c) or "|cff808080hidden from the guild|r" },
+                actionText = shared and "Shared" or "Hidden",
+                actionTip = shared and "Click to hide this character's crafting from your guild."
+                    or "Click to share this character's crafting with your guild.",
+                action = function() AC.SetShared(key, not shared) end,
+            }
+        end
+    end
+    if mine == 0 then
+        out[#out + 1] = { layout = "header", text = { "|cff808080None of your saved characters is in this guild yet.|r" } }
+    end
+
+    -- Guildmates' crafters, by profession
+    local byProf, count = {}, 0
+    for key, m in pairs(g.members) do
+        count = count + 1
+        for prof, p in pairs(m.profs or {}) do
+            local hit = search == "" or (m.fullName or ""):lower():find(search, 1, true) or prof:lower():find(search, 1, true)
+            if hit then
+                byProf[prof] = byProf[prof] or {}
+                table.insert(byProf[prof], { key = key, m = m, p = p })
+            end
+        end
+    end
+    local profs = {}
+    for prof in pairs(byProf) do profs[#profs + 1] = prof end
+    table.sort(profs)
+    out[#out + 1] = { layout = "header", font = "GameFontNormal", bg = { 0.2, 0.2, 0.2, 0.6 },
+                      text = { ("Guildmates' crafters  |cffaaaaaa(%d characters)|r"):format(count) } }
+    for _, prof in ipairs(profs) do
+        local list = byProf[prof]
+        table.sort(list, function(a, b)
+            if (a.p.rank or 0) ~= (b.p.rank or 0) then return (a.p.rank or 0) > (b.p.rank or 0) end
+            return (a.m.fullName or "") < (b.m.fullName or "")
+        end)
+        out[#out + 1] = { layout = "header", font = "GameFontNormalSmall", bg = { 0.25, 0.2, 0.05, 0.5 },
+                          text = { ("%s  |cffaaaaaa(%d)|r"):format(prof, #list) } }
+        for _, e in ipairs(list) do
+            local n = 0
+            for _ in pairs(e.p.recipes or {}) do n = n + 1 end
+            local online = AC.roster.guid[e.key] and AC.roster.guid[e.key].online
+            out[#out + 1] = {
+                layout = "guild", kind = "guildmate", key = e.key, prof = prof,
+                text = { AC.ColoredName(e.key) .. (online and " |cff40ff40online|r" or ""),
+                         ("%s %s"):format(prof, e.p.rank or "?"),
+                         ("%d gear recipes, Lv %s %s, updated %s"):format(n, e.m.level or "?", e.m.class and
+                             (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[e.m.class] or e.m.class) or "", AC.TimeAgo(e.m.time)) },
+            }
+        end
+    end
+    if count == 0 then
+        out[#out + 1] = { layout = "header", text = { "|cff808080No guildmates' crafters yet. They show up here once guildmates with AltCrafter log in.|r" } }
+    end
+
+    -- Who can make an item (name search)
+    if #search >= 3 then
+        local items = {}
+        for itemID, crafters in pairs(AC.CraftIndex(true)) do
+            local name, link, quality = AC.ItemFull(itemID)
+            if name and name:lower():find(search, 1, true) then
+                items[#items + 1] = { itemID = itemID, name = name, link = link, quality = quality, crafters = crafters }
+            end
+        end
+        table.sort(items, function(a, b) return a.name < b.name end)
+        out[#out + 1] = { layout = "header", font = "GameFontNormal", bg = { 0.2, 0.2, 0.2, 0.6 },
+                          text = { ("Items matching \"%s\"  |cffaaaaaa(%d)|r"):format(search, #items) } }
+        for i, it in ipairs(items) do
+            if i > 150 then break end
+            local equipLoc, _, _, icon = AC.ItemInstant(it.itemID)
+            out[#out + 1] = {
+                kind = "item", layout = "piece", icon = icon, itemID = it.itemID, link = it.link, crafters = it.crafters,
+                text = { ItemText(it.name, it.quality, it.itemID), AC.SLOT_NAME[equipLoc] or "", "",
+                         "Made by " .. CrafterText(it.crafters, 3) },
+            }
+        end
+    end
+
+    local waiting = AC.OutboxCount()
+    frame.footer:SetText(("%d guildmates' characters shared with you.%s Type in the box to find a crafter or an item."):format(
+        count, waiting > 0 and (" " .. waiting .. " messages waiting for a guildmate to log in.") or ""))
 end
 
 ------------------------------------------------------------------------
@@ -570,7 +735,7 @@ end
 function AC.RefreshUI()
     if not frame or not frame:IsShown() then return end
     local ui = AC.db.ui
-    local tab = (ui.tab == "sets" or ui.tab == "requests") and ui.tab or "gear"
+    local tab = (ui.tab == "sets" or ui.tab == "requests" or ui.tab == "guild") and ui.tab or "gear"
     local altKey = SelectedAlt()
     RefreshChars(tab == "gear" and altKey or nil)
 
@@ -578,10 +743,13 @@ function AC.RefreshUI()
     local count = 0
     for _ in pairs(AC.db.requests) do count = count + 1 end
     frame.tabReq:SetText(count > 0 and ("Requests (" .. count .. ")") or "Requests")
-    for name, btn in pairs({ gear = frame.tabGear, sets = frame.tabSets, requests = frame.tabReq }) do
+    for name, btn in pairs({ gear = frame.tabGear, sets = frame.tabSets, requests = frame.tabReq, guild = frame.tabGuild }) do
         if name == tab then btn:LockHighlight() else btn:UnlockHighlight() end
     end
-    frame.unlearnedCB:SetShown(tab ~= "requests")
+    frame.unlearnedCB:SetShown(tab == "gear" or tab == "sets")
+    frame.guildCB:SetShown(tab == "gear" or tab == "sets")
+    frame.guildCB:SetChecked(ui.showGuild)
+    frame.search:SetShown(tab == "guild")
     frame.rangeBtn:SetShown(tab == "gear")
     frame.upgradesCB:SetShown(tab == "gear")
     frame.singlesCB:SetShown(tab == "sets")
@@ -597,6 +765,8 @@ function AC.RefreshUI()
         BuildGearRows(out)
     elseif tab == "requests" then
         BuildRequestRows(out)
+    elseif tab == "guild" then
+        BuildGuildRows(out)
     else
         BuildSetRows(out)
     end
@@ -684,6 +854,11 @@ local function CreateMainFrame()
     f.tabReq:SetPoint("LEFT", f.tabSets, "RIGHT", 6, 0)
     f.tabReq:SetText("Requests")
     f.tabReq:SetScript("OnClick", function() AC.db.ui.tab = "requests"; AC.RefreshUI() end)
+    f.tabGuild = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.tabGuild:SetSize(100, 22)
+    f.tabGuild:SetPoint("LEFT", f.tabReq, "RIGHT", 6, 0)
+    f.tabGuild:SetText("Guild")
+    f.tabGuild:SetScript("OnClick", function() AC.db.ui.tab = "guild"; AC.RefreshUI() end)
 
     -- Options row
     f.rangeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -707,6 +882,27 @@ local function CreateMainFrame()
     f.singlesCB:SetPoint("TOPLEFT", x0, -57)
     f.unlearnedCB = MakeCheck(f, "Recipes not learned yet", function(v) AC.db.ui.showUnlearned = v end)
     f.unlearnedCB:SetPoint("TOPLEFT", x0 + 300, -57)
+    f.guildCB = MakeCheck(f, "Guild crafters", function(v) AC.db.ui.showGuild = v; AC.MarkDirty() end)
+    f.guildCB:SetPoint("TOPLEFT", x0 + 480, -57)
+    f.guildCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Guild crafters")
+        GameTooltip:AddLine("Also show what guildmates who run AltCrafter can make (marked with a blue *).", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f.guildCB:SetScript("OnLeave", GameTooltip_Hide)
+
+    local okSearch, search = pcall(CreateFrame, "EditBox", nil, f, "SearchBoxTemplate")
+    if not okSearch then search = CreateFrame("EditBox", nil, f, "InputBoxTemplate") end
+    search:SetSize(220, 20)
+    search:SetPoint("TOPLEFT", x0 + 6, -58)
+    search:SetAutoFocus(false)
+    search:HookScript("OnTextChanged", function(self)
+        guildSearch = self:GetText() or ""
+        AC.Debounce("guildsearch", 0.3, AC.RefreshUI)
+    end)
+    search:SetScript("OnEscapePressed", search.ClearFocus)
+    f.search = search
 
     -- Column headers (gear tab)
     f.headers = CreateFrame("Frame", nil, f)
@@ -763,7 +959,9 @@ local function AddCraftLine(tip, itemID)
     if not list then return end
     local learned = {}
     for _, e in ipairs(list) do
-        if e.learned then learned[#learned + 1] = AC.ColoredName(e.key) .. " |cffaaaaaa(" .. e.prof .. ")|r" end
+        if e.learned then
+            learned[#learned + 1] = AC.ColoredName(e.key) .. " |cffaaaaaa(" .. e.prof .. (e.guild and ", guild" or "") .. ")|r"
+        end
     end
     if #learned > 0 then
         tip:AddLine("|cff66ccffAltCrafter:|r made by " .. table.concat(learned, ", "), 1, 1, 1, true)

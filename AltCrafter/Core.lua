@@ -3,7 +3,7 @@ local ADDON, ns = ...
 
 local AC = {}
 ns.AC = AC
-AC.VERSION = "0.2.2"
+AC.VERSION = "0.3.0"
 
 ------------------------------------------------------------------------
 -- Utilities
@@ -66,7 +66,7 @@ end
 
 -- Display name of a saved character (full name with surname when known).
 function AC.ShortName(key)
-    local c = key and AC.db and AC.db.chars[key]
+    local c = AC.GetChar(key)
     if c and (c.fullName or c.name) then return c.fullName or c.name end
     if key and key:match("^Player%-") then return "?" end
     return (key and key:match("^([^%-]+)")) or key or "?"
@@ -117,7 +117,8 @@ end
 --       gear  = { [invSlot] = itemLink },
 --   } },
 --   items = { [itemID] = { set = "Set Name", setMax = 5, bop = true } },  -- tooltip scan cache
---   ui    = { tab, alt, showSingles, showUnlearned, upgradesOnly, collapsed = {} },
+--   ui    = { tab, alt, showSingles, showUnlearned, upgradesOnly, showGuild, collapsed = {} },
+--   requests, guilds, people, outbox, acct: see Requests.lua and Guild.lua
 -- }
 ------------------------------------------------------------------------
 local function InitDB()
@@ -128,14 +129,22 @@ local function InitDB()
     db.ui = db.ui or {}
     db.ui.collapsed = db.ui.collapsed or {}
     db.requests = db.requests or {}
+    db.guilds = db.guilds or {}     -- guildmates' shared crafters, per guild (Guild.lua)
+    db.people = db.people or {}     -- guildmates' alts that asked you for something
+    db.outbox = db.outbox or {}     -- guild messages waiting for the other side to ack
+    -- Random id for this account, so guildmates can tell your characters apart from theirs.
+    db.acct = db.acct or (("%x"):format(time()) .. ("%04x"):format(math.random(0, 65535)))
+    if db.ui.showGuild == nil then db.ui.showGuild = true end
     if db.ui.showSingles == nil then db.ui.showSingles = false end
     if db.ui.showUnlearned == nil then db.ui.showUnlearned = false end
     if db.ui.upgradesOnly == nil then db.ui.upgradesOnly = false end
     AC.db = db
 end
 
+-- One of your characters, or a guildmate's (see Guild.lua).
 function AC.GetChar(key)
-    return key and AC.db and AC.db.chars[key]
+    if not key or not AC.db then return nil end
+    return AC.db.chars[key] or (AC.GuildChar and AC.GuildChar(key))
 end
 
 -- Moves data saved under an old key to a new one, in characters, requests and the window.
@@ -207,7 +216,7 @@ end
 
 -- Data changed: drop cached indexes and redraw the window if it's open.
 function AC.MarkDirty()
-    AC.craftIndex = nil
+    AC.craftIndex, AC.craftIndexGuild = nil, nil
     AC.Debounce("refresh", 0.2, function()
         if AC.RefreshUI then AC.RefreshUI() end
         if AC.UpdateBadge then AC.UpdateBadge() end
@@ -443,6 +452,10 @@ SlashCmdList.ALTCRAFTER = function(msg)
             end
         end
         AC.Print("No saved character named " .. target .. ".")
+    elseif msg == "sync" then
+        AC.GuildSync()
+    elseif msg == "guild" then
+        AC.Show("guild")
     elseif msg == "minimap" then
         AC.SetMinimapShown(AC.db.ui.minimapHidden and true or false)
         AC.Print("Minimap button " .. (AC.db.ui.minimapHidden and "hidden." or "shown."))
@@ -453,5 +466,6 @@ SlashCmdList.ALTCRAFTER = function(msg)
         AC.Print("/altc - open the window   /altc sets - sets by level")
         AC.Print("/altc scan - refresh this character   /altc list - list saved characters")
         AC.Print("/altc forget <name> - remove a deleted character   /altc minimap - show/hide the minimap button")
+        AC.Print("/altc guild - guild crafters   /altc sync - send your crafters to the guild now")
     end
 end

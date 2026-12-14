@@ -385,10 +385,13 @@ function AC.Family(name)
 end
 
 ------------------------------------------------------------------------
--- Index: itemID -> list of { key = charKey, prof = name, learned = bool }
+-- Index: itemID -> list of { key = charKey, prof = name, learned = bool, guild = bool }
+-- Guildmates' crafters are included when "Guild crafters" is ticked (or includeGuild is true).
 ------------------------------------------------------------------------
-function AC.CraftIndex()
-    if AC.craftIndex then return AC.craftIndex end
+function AC.CraftIndex(includeGuild)
+    if includeGuild == nil then includeGuild = AC.db.ui.showGuild end
+    if includeGuild and AC.craftIndexGuild then return AC.craftIndexGuild end
+    if not includeGuild and AC.craftIndex then return AC.craftIndex end
     local index = {}
     for key, c in pairs(AC.db.chars) do
         for profName, p in pairs(c.profs or {}) do
@@ -402,18 +405,37 @@ function AC.CraftIndex()
             end
         end
     end
+    local g = includeGuild and AC.GuildDB and AC.GuildDB()
+    for key, m in pairs(g and g.members or {}) do
+        if not AC.db.chars[key] then
+            for profName, p in pairs(m.profs or {}) do
+                for itemID in pairs(p.recipes or {}) do
+                    local list = index[itemID]
+                    if not list then
+                        list = {}
+                        index[itemID] = list
+                    end
+                    list[#list + 1] = { key = key, prof = profName, learned = true, guild = true, seen = m.time or 0 }
+                end
+            end
+        end
+    end
+    -- Your own characters first, then guildmates (most recently heard from first).
     for _, list in pairs(index) do
         table.sort(list, function(a, b)
             if a.learned ~= b.learned then return a.learned end
+            if (a.guild or false) ~= (b.guild or false) then return not a.guild end
+            if a.guild and a.seen ~= b.seen then return a.seen > b.seen end
             return a.key < b.key
         end)
     end
-    AC.craftIndex = index
+    if includeGuild then AC.craftIndexGuild = index else AC.craftIndex = index end
     return index
 end
 
 -- Crafters of an item that matter for an alt: learned (or unlearned if asked), and able to hand it
--- over (same realm and faction, or the alt itself for bind-on-pickup items).
+-- over (same realm and faction, or the alt itself for bind-on-pickup items). Guildmates included
+-- when "Guild crafters" is ticked.
 function AC.CraftersFor(itemID, altKey, includeUnlearned)
     local list = AC.CraftIndex()[itemID]
     if not list then return {} end

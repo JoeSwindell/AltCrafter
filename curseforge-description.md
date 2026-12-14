@@ -29,6 +29,22 @@ Click **Ask** next to any piece and AltCrafter remembers it for the crafter:
   only have to click Send
 - the request clears by itself once the alt has the item
 
+## Guild sharing
+Guildmates who run AltCrafter share what their characters can craft, automatically:
+- tick **Guild crafters** and their pieces show in Gear and Sets by level too, marked with a
+  blue *, along with who makes them
+- the **Guild** tab lists your guildmates' crafters by profession, with their skill, and a
+  search box: type a name, a profession or an item ("Runecloth") to see who can make it
+- **Ask** works for guildmates as well. They get the request right away if they're online,
+  otherwise the next time they log in. You can say you'll send the reagents, and you see the
+  reagent list once they've received it. They get the same reminder, profession-window list and
+  **Send to** mail button as for your own alts, and you're told when they accept, decline or
+  mail it.
+- only your gear recipes are shared, not your bags or gold. Hide any character from the guild
+  in the Guild tab.
+- characters are told apart by their unique ID, so guildmates with the same first name never
+  get mixed up
+
 ## Sets by level
 Everything your characters can craft, grouped into **item sets** and **matching pieces** (all
 the "Runecloth" gear, for example), in 10-level ranges. Each group shows its armor type, level
@@ -49,5 +65,5 @@ range and which of your alts it suits. Click a set to see its pieces and who mak
    every recipe is recorded. Open it again after you learn new recipes.
 3. Click the minimap button.
 
-Commands, if you prefer typing: `/altc`, `/altc sets`, `/altc scan`, `/altc list`,
-`/altc forget <name>`, `/altc minimap`.
+Commands, if you prefer typing: `/altc`, `/altc sets`, `/altc guild`, `/altc sync`, `/altc scan`,
+`/altc list`, `/altc forget <name>`, `/altc minimap`.
