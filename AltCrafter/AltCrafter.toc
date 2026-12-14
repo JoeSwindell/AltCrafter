@@ -2,7 +2,7 @@
 ## Title: AltCrafter
 ## Notes: Tracks your alts and their professions, and shows which crafted gear and sets your characters can make for each other, by level.
 ## Author: JoeSwindell
-## Version: 0.2.1
+## Version: 0.2.2
 ## SavedVariables: AltCrafterDB
 ## X-Curse-Project-ID: 1863817
 ## IconTexture: Interface\Icons\Trade_BlackSmithing

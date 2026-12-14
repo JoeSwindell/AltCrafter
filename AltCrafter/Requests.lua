@@ -339,8 +339,10 @@ end
 
 local function MailName(altKey)
     local c = AC.GetChar(altKey)
-    if c and c.realm == AC.MyRealm() then return c.name or AC.ShortName(altKey) end
-    return altKey
+    -- The full name with surname, so the mail can't go to another character with the same first name.
+    local name = c and (c.fullName or c.name) or AC.ShortName(altKey)
+    if c and c.realm and c.realm ~= "" and c.realm ~= AC.MyRealm() then return name .. "-" .. c.realm end
+    return name
 end
 
 local function PrepareMail(r)

@@ -1,3 +1,15 @@
+# AltCrafter 0.2.2
+
+## Fixed
+- **Characters with the same first name no longer overwrite each other.** Characters were saved
+  by first name only, so two characters named "Easy" (with different surnames) shared one entry.
+  Each character is now saved under its own unique character ID, and shown and mailed by its full
+  name, surname included.
+- Your existing saved data moves over by itself: the first time each character logs in, the data
+  saved under its first name moves to it, if it was saved for the same class. If two of your
+  characters share a first name, log in on each one once and open its profession windows again.
+- Forgetting a character also removes its crafting requests.
+
 # AltCrafter 0.2.1
 
 ## Changed

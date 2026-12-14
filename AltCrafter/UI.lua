@@ -78,7 +78,7 @@ StaticPopupDialogs["ALTCRAFTER_FORGET"] = {
 local function CharRowOnClick(self, button)
     if button == "RightButton" then
         if self.key ~= AC.PlayerKey() then
-            local dialog = StaticPopup_Show("ALTCRAFTER_FORGET", self.key)
+            local dialog = StaticPopup_Show("ALTCRAFTER_FORGET", AC.ShortName(self.key))
             if dialog then dialog.data = self.key end
         end
         return
@@ -92,7 +92,7 @@ local function CharRowOnEnter(self)
     local c = AC.GetChar(self.key)
     if not c then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(self.key, AC.ClassColor(c.class))
+    GameTooltip:AddLine(AC.ShortName(self.key), AC.ClassColor(c.class))
     GameTooltip:AddLine(("Level %s %s %s"):format(c.level or "?", c.race or "", c.className or ""), 1, 1, 1)
     if c.faction then GameTooltip:AddLine(c.faction, 0.8, 0.8, 0.8) end
     GameTooltip:AddLine("Last seen " .. AC.TimeAgo(c.seen), 0.6, 0.6, 0.6)

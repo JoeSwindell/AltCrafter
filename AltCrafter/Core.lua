@@ -3,7 +3,7 @@ local ADDON, ns = ...
 
 local AC = {}
 ns.AC = AC
-AC.VERSION = "0.2.1"
+AC.VERSION = "0.2.2"
 
 ------------------------------------------------------------------------
 -- Utilities
@@ -26,13 +26,49 @@ function AC.MyRealm()
     return StripRealm(GetRealmName())
 end
 
-function AC.PlayerKey()
+-- Characters are saved under their GUID ("Player-1234-0ABCDEF0"): Forever has surnames, so
+-- first names repeat, and the realm name can come back empty. The GUID never changes.
+local function MyGUID()
+    local ok, guid = pcall(UnitGUID, "player")
+    if ok and type(guid) == "string" and guid ~= "" and not AC.IsSecret(guid) then return guid end
+end
+
+-- The key 0.2.1 and earlier used: first name and realm.
+local function LegacyKey()
     local name = UnitName("player")
     if not name or AC.IsSecret(name) then return nil end
     return name .. "-" .. AC.MyRealm()
 end
 
+function AC.PlayerKey()
+    return MyGUID() or LegacyKey()
+end
+
+-- The character's full name, surname included, as the guild roster or UnitName gives it.
+function AC.PlayerFullName()
+    local name, second = UnitName("player")
+    if not name or AC.IsSecret(name) then return nil end
+    local guid = MyGUID()
+    if guid and IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo then
+        for i = 1, GetNumGuildMembers() or 0 do
+            local ok, rosterName, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rosterGUID = pcall(GetGuildRosterInfo, i)
+            if ok and rosterGUID == guid and type(rosterName) == "string" and not AC.IsSecret(rosterName) then
+                return (rosterName:gsub("%-[^%-]*$", ""))
+            end
+        end
+    end
+    if type(second) == "string" and second ~= "" and not AC.IsSecret(second)
+        and StripRealm(second) ~= AC.MyRealm() and second ~= GetRealmName() then
+        return name .. " " .. second
+    end
+    return name
+end
+
+-- Display name of a saved character (full name with surname when known).
 function AC.ShortName(key)
+    local c = key and AC.db and AC.db.chars[key]
+    if c and (c.fullName or c.name) then return c.fullName or c.name end
+    if key and key:match("^Player%-") then return "?" end
     return (key and key:match("^([^%-]+)")) or key or "?"
 end
 
@@ -74,7 +110,8 @@ end
 ------------------------------------------------------------------------
 -- Saved data
 -- AltCrafterDB = {
---   chars = { ["Name-Realm"] = {
+--   chars = { [GUID] = {        -- "Player-..." GUID; 0.2.1 and earlier used "Name-Realm"
+--       guid, fullName,
 --       name, realm, class, className, race, faction, level, seen,
 --       profs = { [profName] = { rank, max, scanned, recipes = { [itemID] = learned(bool) } } },
 --       gear  = { [invSlot] = itemLink },
@@ -101,10 +138,47 @@ function AC.GetChar(key)
     return key and AC.db and AC.db.chars[key]
 end
 
+-- Moves data saved under an old key to a new one, in characters, requests and the window.
+local function RenameKey(old, new)
+    local db = AC.db
+    db.chars[new] = db.chars[old]
+    db.chars[old] = nil
+    local moved = {}
+    for id, r in pairs(db.requests) do
+        if r.alt == old or r.crafter == old then
+            if r.alt == old then r.alt = new end
+            if r.crafter == old then r.crafter = new end
+            moved[id] = r
+        end
+    end
+    for id, r in pairs(moved) do
+        db.requests[id] = nil
+        db.requests[r.alt .. "|" .. r.itemID] = r
+    end
+    if db.ui.alt == old then db.ui.alt = new end
+end
+
+-- First login after 0.2.1: the data saved under "Name-Realm" moves to this character's GUID,
+-- but only if it was saved for the same class. Another character with the same first name
+-- may have written it, and that data isn't moved to the wrong character.
+local function MigrateLegacy(key)
+    local old = LegacyKey()
+    if not old or old == key then return end
+    local legacy = AC.db.chars[old]
+    if not legacy or legacy.guid then return end
+    local _, classFile = UnitClass("player")
+    if legacy.class and legacy.class ~= classFile then return end
+    RenameKey(old, key)
+end
+
 function AC.Me()
     local key = AC.PlayerKey()
     if not key then return nil end
     local c = AC.db.chars[key]
+    if not c then
+        MigrateLegacy(key)
+        c = AC.db.chars[key]
+    end
     if not c then
         c = { profs = {}, gear = {} }
         AC.db.chars[key] = c
@@ -124,6 +198,8 @@ function AC.CharKeys()
         local ra, rb = (ca.realm == realm), (cb.realm == realm)
         if ra ~= rb then return ra end
         if (ca.level or 0) ~= (cb.level or 0) then return (ca.level or 0) > (cb.level or 0) end
+        local na, nb = AC.ShortName(a), AC.ShortName(b)
+        if na ~= nb then return na < nb end
         return a < b
     end)
     return keys
@@ -145,6 +221,8 @@ function AC.UpdatePlayer(newLevel)
     local c, key = AC.Me()
     if not c then return end
     c.name = UnitName("player")
+    c.fullName = AC.PlayerFullName() or c.fullName or c.name
+    c.guid = key:match("^Player%-") and key or nil
     c.realm = AC.MyRealm()
     local className, classFile = UnitClass("player")
     c.class, c.className = classFile, className
@@ -234,9 +312,12 @@ end
 
 function AC.ForgetChar(key)
     if AC.db.chars[key] then
+        AC.Print("Forgot " .. AC.ShortName(key) .. ".")
         AC.db.chars[key] = nil
         if AC.db.ui.alt == key then AC.db.ui.alt = nil end
-        AC.Print("Forgot " .. key .. ".")
+        for id, r in pairs(AC.db.requests) do
+            if r.alt == key or r.crafter == key then AC.db.requests[id] = nil end
+        end
         AC.MarkDirty()
     end
 end
@@ -275,6 +356,18 @@ On("PLAYER_LOGIN", function()
 end)
 
 On("PLAYER_LEVEL_UP", function(level) AC.UpdatePlayer(level) end)
+
+-- The guild roster has the full name (with surname); it loads a little after login.
+On("GUILD_ROSTER_UPDATE", function()
+    AC.Debounce("fullname", 2, function()
+        local c = AC.Me()
+        local full = AC.PlayerFullName()
+        if c and full and full ~= c.fullName then
+            c.fullName = full
+            AC.MarkDirty()
+        end
+    end)
+end)
 
 On("PLAYER_EQUIPMENT_CHANGED", function()
     AC.Debounce("gear", 1, AC.SnapshotGear)
